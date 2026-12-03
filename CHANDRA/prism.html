@@ -3,27 +3,53 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Simple 3D Prism Guide: Area &amp; Volume | Chandra Maya Mishra</title>
+  <title>3D Solids &amp; Formula Derivations | Chandra Maya Mishra</title>
+  <meta name="description" content="Simple, interactive 3D solids studio showing how Area, TSA, and Volume formulas work. Created by Chandra Maya Mishra." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
   <style>
-    .prism-stage {
-      max-width: 1240px;
-      margin: calc(var(--topbar-h) + 20px) auto 50px;
+    .studio-wrap {
+      max-width: 1280px;
+      margin: calc(var(--topbar-h) + 18px) auto 50px;
       padding: 0 20px;
     }
-    .prism-grid {
+    .mode-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .mode-tab {
+      padding: 10px 18px;
+      border-radius: 999px;
+      border: 1.5px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-main);
+      font-weight: 700;
+      font-size: 0.9rem;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      box-shadow: var(--shadow-sm);
+    }
+    .mode-tab:hover, .mode-tab.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+      transform: translateY(-1px);
+    }
+    .studio-grid {
       display: grid;
-      grid-template-columns: 350px 1fr;
+      grid-template-columns: 340px 1fr;
       gap: 20px;
       align-items: start;
     }
     @media (max-width: 960px) {
-      .prism-grid { grid-template-columns: 1fr; }
+      .studio-grid { grid-template-columns: 1fr; }
     }
-    .simple-card {
+    .panel-card {
       background: var(--bg-surface);
       border: 1px solid var(--border);
       border-radius: 16px;
@@ -33,27 +59,20 @@
       flex-direction: column;
       gap: 14px;
     }
-    .step-heading {
-      font-size: 0.85rem;
-      font-weight: 800;
-      color: var(--text-main);
-      margin-bottom: 4px;
-    }
     .shape-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      gap: 8px;
+      gap: 7px;
     }
     .shape-btn {
-      padding: 10px 6px;
+      padding: 9px 6px;
       border-radius: 10px;
       border: 1.5px solid var(--border);
       background: var(--bg-subtle);
       color: var(--text-main);
       font-weight: 700;
-      font-size: 0.82rem;
+      font-size: 0.8rem;
       cursor: pointer;
-      text-align: center;
       transition: all 0.15s ease;
     }
     .shape-btn:hover, .shape-btn.active {
@@ -61,32 +80,34 @@
       color: #fff;
       border-color: var(--primary);
     }
-    .canvas-wrap {
+    .stage-card {
       background: var(--bg-surface);
       border: 1px solid var(--border);
       border-radius: 16px;
       padding: 16px;
       box-shadow: var(--shadow-md);
       position: relative;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
     }
-    #prism-3d-canvas {
+    #three-container {
       width: 100%;
-      max-width: 780px;
-      height: 410px;
+      height: 420px;
       border-radius: 12px;
-      background: radial-gradient(circle at center, rgba(16,185,129,0.07), rgba(79,70,229,0.04));
+      overflow: hidden;
+      background: linear-gradient(180deg, #eef2ff 0%, #f8fafc 100%);
       cursor: grab;
       touch-action: none;
+      position: relative;
     }
-    #prism-3d-canvas:active { cursor: grabbing; }
-    .canvas-hint {
+    [data-theme="dark"] #three-container {
+      background: linear-gradient(180deg, #0f172a 0%, #1e293b 100%);
+    }
+    #three-container:active { cursor: grabbing; }
+    .hint-badge {
       position: absolute;
       top: 26px;
       left: 26px;
-      font-size: 0.78rem;
+      z-index: 10;
+      font-size: 0.76rem;
       font-weight: 700;
       color: var(--text-muted);
       background: var(--bg-surface);
@@ -95,18 +116,59 @@
       border: 1px solid var(--border);
       pointer-events: none;
     }
+    .color-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      margin-top: 10px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--text-muted);
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .legend-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 4px;
+    }
+    .sim-action-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .sim-btn {
+      padding: 9px 16px;
+      border-radius: 10px;
+      border: none;
+      background: linear-gradient(135deg, #059669, #10b981);
+      color: #fff;
+      font-weight: 700;
+      font-size: 0.85rem;
+      cursor: pointer;
+      transition: transform 0.15s ease;
+    }
+    .sim-btn:hover { transform: translateY(-1px); }
+    .sim-btn.secondary {
+      background: var(--bg-subtle);
+      color: var(--text-main);
+      border: 1px solid var(--border);
+    }
     .answer-cards {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
       gap: 10px;
-      width: 100%;
       margin-top: 14px;
     }
     .ans-card {
       background: var(--bg-subtle);
       border: 2px solid var(--border);
       border-radius: 12px;
-      padding: 11px 12px;
+      padding: 10px 12px;
       cursor: pointer;
       transition: all 0.15s ease;
     }
@@ -114,31 +176,22 @@
       border-color: var(--primary);
       background: var(--primary-soft);
     }
-    .ans-title {
-      font-size: 0.78rem;
-      font-weight: 800;
-      color: var(--text-main);
-    }
-    .ans-sub {
-      font-size: 0.7rem;
-      color: var(--text-muted);
-      margin-top: 1px;
-    }
+    .ans-title { font-size: 0.78rem; font-weight: 800; }
+    .ans-sub { font-size: 0.7rem; color: var(--text-muted); }
     .ans-val {
       font-family: 'JetBrains Mono', monospace;
-      font-size: 1.2rem;
+      font-size: 1.15rem;
       font-weight: 800;
       color: var(--primary);
-      margin-top: 4px;
+      margin-top: 3px;
     }
-    .simple-math-box {
-      width: 100%;
+    .derivation-box {
       margin-top: 12px;
       background: var(--bg-subtle);
       border: 1px solid var(--border);
       border-left: 4px solid #059669;
       border-radius: 10px;
-      padding: 12px 14px;
+      padding: 12px 15px;
       font-size: 0.9rem;
       line-height: 1.65;
     }
@@ -160,20 +213,21 @@
 
   <header class="topbar">
     <div class="topbar-left">
-      <div class="author-badge" id="author-badge">
+      <div class="author-badge" id="author-badge" title="Click to add or preview your photo/logo">
         <div class="author-avatar">
           <img id="author-pfp-img" src="assets/teacher-pfp.png" alt="Chandra Maya Mishra" onerror="this.style.display='none'; document.getElementById('author-initials').style.display='flex';" />
           <span id="author-initials" class="author-initials">CM</span>
         </div>
         <div class="author-info">
           <div class="author-name">Chandra Maya Mishra</div>
-          <div class="author-role">Simple 3D Prism Explorer</div>
+          <div class="author-role">3D Math Studio &bull; Grade 9 CDC</div>
         </div>
+        <input type="file" id="pfp-upload-input" accept="image/*" hidden />
       </div>
     </div>
 
     <div class="topbar-right">
-      <a href="index.html" class="pill-btn" style="text-decoration:none">← All 20 Chapters</a>
+      <a href="chapters.html" class="pill-btn" style="text-decoration:none">All 20 Chapters</a>
       <button id="btn-pen" class="icon-btn" title="Draw on screen">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
       </button>
@@ -186,90 +240,30 @@
     </div>
   </header>
 
-  <main class="prism-stage">
-    <div class="chapter-header">
-      <div>
-        <h1 class="ch-title">3D Prism Explorer — Area &amp; Volume Made Simple</h1>
-      </div>
-      <div class="ch-nav-btns">
-        <button class="nav-step-btn" id="btn-auto-spin">Spin: ON</button>
-        <button class="nav-step-btn" id="btn-reset-view">Reset</button>
-      </div>
+  <main class="studio-wrap">
+    <div class="mode-tabs" id="solid-tabs">
+      <button class="mode-tab active" data-solid="prism">1. Prisms (6 Shapes)</button>
+      <button class="mode-tab" data-solid="cylinder">2. Cylinder</button>
+      <button class="mode-tab" data-solid="cone">3. Cone (Why 1/3?)</button>
+      <button class="mode-tab" data-solid="sphere">4. Sphere (Why 4/3?)</button>
     </div>
 
-    <div class="prism-grid">
-      <aside class="simple-card">
-        <div>
-          <div class="step-heading">1. Pick Any Prism Shape</div>
-          <div class="shape-grid" id="prism-type-btns">
-            <button class="shape-btn active" data-type="tri">Triangle</button>
-            <button class="shape-btn" data-type="rect">Rectangle</button>
-            <button class="shape-btn" data-type="sq">Square</button>
-            <button class="shape-btn" data-type="trap">Trapezium</button>
-            <button class="shape-btn" data-type="pent">Pentagon</button>
-            <button class="shape-btn" data-type="hex">Hexagon</button>
-          </div>
+    <div class="studio-grid">
+      <aside class="panel-card" id="controls-panel"></aside>
+
+      <section class="stage-card">
+        <span class="hint-badge">Real 3D &bull; Drag to Rotate &bull; Scroll to Zoom</span>
+        <div id="three-container"></div>
+
+        <div class="color-legend">
+          <div class="legend-item"><span class="legend-dot" style="background:#4f46e5"></span>Top &amp; Bottom Ends (Bases)</div>
+          <div class="legend-item"><span class="legend-dot" style="background:#10b981"></span>Side Walls (LSA / CSA)</div>
+          <div class="legend-item"><span class="legend-dot" style="background:#0ea5e9"></span>Water / Space Inside (Volume)</div>
         </div>
 
-        <div class="control-row">
-          <label>2. Open the Box (Flat View) <span id="v-unfold">0%</span></label>
-          <input type="range" id="s-unfold" min="0" max="100" value="0" />
-        </div>
-
-        <div class="control-row">
-          <label>3. Slice Inside (See Layer) <span id="v-slice">50%</span></label>
-          <input type="range" id="s-slice" min="0" max="100" value="50" />
-        </div>
-
-        <div class="control-row">
-          <label id="lbl-a">Width (a) <span id="v-a">6 cm</span></label>
-          <input type="range" id="s-a" min="3" max="12" value="6" />
-        </div>
-
-        <div class="control-row" id="row-b">
-          <label id="lbl-b">Depth / Height (b) <span id="v-b">5 cm</span></label>
-          <input type="range" id="s-b" min="3" max="12" value="5" />
-        </div>
-
-        <div class="control-row" id="row-c" style="display:none">
-          <label>Top Side (c) <span id="v-c">4 cm</span></label>
-          <input type="range" id="s-c" min="2" max="10" value="4" />
-        </div>
-
-        <div class="control-row">
-          <label>Prism Tallness (H) <span id="v-H">10 cm</span></label>
-          <input type="range" id="s-H" min="4" max="16" value="10" />
-        </div>
-      </aside>
-
-      <section class="canvas-wrap">
-        <span class="canvas-hint">Drag to turn 3D &bull; Tap cards below to highlight</span>
-        <canvas id="prism-3d-canvas" width="760" height="410"></canvas>
-
-        <div class="answer-cards" id="highlight-cards">
-          <div class="ans-card active" data-hl="all">
-            <div class="ans-title">Flat End (Base)</div>
-            <div class="ans-sub">Top or bottom shape</div>
-            <div class="ans-val" id="out-base">15.0 cm²</div>
-          </div>
-          <div class="ans-card" data-hl="lsa">
-            <div class="ans-title">Side Walls (LSA)</div>
-            <div class="ans-sub">Walls around the prism</div>
-            <div class="ans-val" id="out-lsa">160.0 cm²</div>
-          </div>
-          <div class="ans-card" data-hl="tsa">
-            <div class="ans-title">Whole Outside (TSA)</div>
-            <div class="ans-sub">Walls + Top + Bottom</div>
-            <div class="ans-val" id="out-tsa">190.0 cm²</div>
-          </div>
-          <div class="ans-card" data-hl="vol">
-            <div class="ans-title">Space Inside (Volume)</div>
-            <div class="ans-sub">How much fits inside</div>
-            <div class="ans-val" id="out-vol">150.0 cm³</div>
-          </div>
-        </div>
-
-        <div class="simple-math-box" id="live-eq-box"></div>
+        <div class="sim-action-bar" id="sim-actions"></div>
+        <div class="answer-cards" id="answer-cards"></div>
+        <div class="derivation-box" id="derivation-box"></div>
       </section>
     </div>
   </main>

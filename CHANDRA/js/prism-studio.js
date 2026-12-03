@@ -1,351 +1,656 @@
 // ============================================================================
-// Simple 3D Prism Explorer (6 Prism Shapes + Open-Box Net + Inside Slice)
+// Three.js 3D Solids & Formula Derivation Studio (Fixed & Enhanced)
+// Covers: 6 Prisms, Cylinder, Cone (1/3 Proof), Sphere (4/3 Proof)
 // Author: Chandra Maya Mishra
 // ============================================================================
 
 (function () {
-  const canvas = document.getElementById("prism-3d-canvas");
-  const ctx = canvas.getContext("2d");
+  const container = document.getElementById("three-container");
+  const controlsPanel = document.getElementById("controls-panel");
+  const simActions = document.getElementById("sim-actions");
+  const answerCards = document.getElementById("answer-cards");
+  const derivationBox = document.getElementById("derivation-box");
 
-  const sUnfold = document.getElementById("s-unfold");
-  const sSlice = document.getElementById("s-slice");
-  const sA = document.getElementById("s-a");
-  const sB = document.getElementById("s-b");
-  const sC = document.getElementById("s-c");
-  const sH = document.getElementById("s-H");
-  const rowB = document.getElementById("row-b");
-  const rowC = document.getElementById("row-c");
-
-  const btnAutoSpin = document.getElementById("btn-auto-spin");
-  const btnReset = document.getElementById("btn-reset-view");
-  const btnTheme = document.getElementById("btn-theme");
-  const btnFullscreen = document.getElementById("btn-fullscreen");
-
-  let prismType = "tri"; // "tri" | "rect" | "sq" | "trap" | "pent" | "hex"
-  let highlightMode = "all"; // "all" | "lsa" | "tsa" | "vol"
-  let rotX = 0.42;
-  let rotY = -0.55;
-  let autoSpin = true;
-  let dragging = false;
-  let lastX = 0, lastY = 0;
-
-  btnTheme.addEventListener("click", () => {
+  // Theme & Fullscreen
+  document.getElementById("btn-theme").addEventListener("click", () => {
     const html = document.documentElement;
     html.dataset.theme = html.dataset.theme === "dark" ? "light" : "dark";
   });
-  btnFullscreen.addEventListener("click", () => {
+  document.getElementById("btn-fullscreen").addEventListener("click", () => {
     if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
     else document.exitFullscreen().catch(() => {});
   });
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "f") btnFullscreen.click();
-  });
 
+  // Load saved PFP & click-to-preview
+  const authorBadge = document.getElementById("author-badge");
+  const pfpInput = document.getElementById("pfp-upload-input");
+  const pfpImg = document.getElementById("author-pfp-img");
+  const pfpIni = document.getElementById("author-initials");
   const savedPfp = localStorage.getItem("cdc_g9_pfp");
-  if (savedPfp) {
-    const img = document.getElementById("author-pfp-img");
-    const ini = document.getElementById("author-initials");
-    img.src = savedPfp;
-    img.style.display = "block";
-    ini.style.display = "none";
+  if (savedPfp && pfpImg) {
+    pfpImg.src = savedPfp;
+    pfpImg.style.display = "block";
+    pfpIni.style.display = "none";
+  }
+  if (authorBadge && pfpInput) {
+    authorBadge.addEventListener("click", () => pfpInput.click());
+    pfpInput.addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        pfpImg.src = reader.result;
+        pfpImg.style.display = "block";
+        pfpIni.style.display = "none";
+        try { localStorage.setItem("cdc_g9_pfp", reader.result); } catch (_) {}
+      };
+      reader.readAsDataURL(file);
+    });
   }
 
-  canvas.addEventListener("pointerdown", (e) => {
+  if (typeof THREE === "undefined") {
+    container.innerHTML = `<div style="padding:40px;text-align:center;font-weight:700;color:#ef4444">3D Engine (Three.js) requires an internet connection to load. Please check your connection and refresh.</div>`;
+    return;
+  }
+
+  // ==================== THREE.JS SCENE SETUP ====================
+  const width = container.clientWidth || 720;
+  const height = container.clientHeight || 420;
+
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  } catch (err) {
+    container.innerHTML = `<div style="padding:40px;text-align:center;font-weight:700;color:#ef4444">WebGL 3D is not available in this browser: ${err.message}</div>`;
+    return;
+  }
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 200);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(width, height);
+  container.appendChild(renderer.domElement);
+
+  // Studio Lighting
+  scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+  const dirLight = new THREE.DirectionalLight(0xffffff, 1.1);
+  dirLight.position.set(10, 18, 12);
+  scene.add(dirLight);
+  const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.5);
+  fillLight.position.set(-10, -6, -8);
+  scene.add(fillLight);
+
+  const grid = new THREE.GridHelper(28, 28, 0x94a3b8, 0xcbd5e1);
+  grid.position.y = -4.5;
+  grid.material.opacity = 0.3;
+  grid.material.transparent = true;
+  scene.add(grid);
+
+  const rootGroup = new THREE.Group();
+  scene.add(rootGroup);
+
+  // Smooth Spherical Orbit Camera
+  let camTheta = 0.65;
+  let camPhi = 1.12;
+  let camDist = 17;
+  let autoSpin = true;
+  let dragging = false;
+  let prevX = 0, prevY = 0;
+
+  function updateCamera() {
+    camera.position.x = camDist * Math.sin(camPhi) * Math.sin(camTheta);
+    camera.position.y = camDist * Math.cos(camPhi);
+    camera.position.z = camDist * Math.sin(camPhi) * Math.cos(camTheta);
+    camera.lookAt(0, 0, 0);
+  }
+  updateCamera();
+
+  container.addEventListener("pointerdown", (e) => {
     dragging = true;
     autoSpin = false;
-    btnAutoSpin.textContent = "Spin: OFF";
-    lastX = e.clientX;
-    lastY = e.clientY;
-    canvas.setPointerCapture(e.pointerId);
+    prevX = e.clientX;
+    prevY = e.clientY;
+    container.setPointerCapture(e.pointerId);
   });
-  canvas.addEventListener("pointermove", (e) => {
+  container.addEventListener("pointermove", (e) => {
     if (!dragging) return;
-    rotY += (e.clientX - lastX) * 0.008;
-    rotX += (e.clientY - lastY) * 0.008;
-    rotX = Math.max(-1.4, Math.min(1.4, rotX));
-    lastX = e.clientX;
-    lastY = e.clientY;
+    camTheta -= (e.clientX - prevX) * 0.008;
+    camPhi = Math.max(0.25, Math.min(Math.PI - 0.25, camPhi - (e.clientY - prevY) * 0.008));
+    prevX = e.clientX;
+    prevY = e.clientY;
+    updateCamera();
   });
-  canvas.addEventListener("pointerup", () => (dragging = false));
+  container.addEventListener("pointerup", () => (dragging = false));
+  container.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    camDist = Math.max(8, Math.min(30, camDist + e.deltaY * 0.01));
+    updateCamera();
+  }, { passive: false });
 
-  btnAutoSpin.addEventListener("click", () => {
-    autoSpin = !autoSpin;
-    btnAutoSpin.textContent = `Spin: ${autoSpin ? "ON" : "OFF"}`;
-  });
-  btnReset.addEventListener("click", () => {
-    rotX = 0.42;
-    rotY = -0.55;
-    sUnfold.value = 0;
-    sSlice.value = 50;
-    updateMathReadout();
-  });
-
-  document.querySelectorAll("#prism-type-btns .shape-btn").forEach((b) => {
-    b.addEventListener("click", () => {
-      document.querySelectorAll("#prism-type-btns .shape-btn").forEach((x) => x.classList.remove("active"));
-      b.classList.add("active");
-      prismType = b.dataset.type;
-      rowB.style.display = prismType === "sq" || prismType === "pent" || prismType === "hex" ? "none" : "flex";
-      rowC.style.display = prismType === "trap" ? "flex" : "none";
-      updateMathReadout();
-    });
+  window.addEventListener("resize", () => {
+    const w = container.clientWidth;
+    const h = container.clientHeight;
+    if (!w || !h) return;
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h);
   });
 
-  document.querySelectorAll("#highlight-cards .ans-card").forEach((c) => {
-    c.addEventListener("click", () => {
-      document.querySelectorAll("#highlight-cards .ans-card").forEach((x) => x.classList.remove("active"));
-      c.classList.add("active");
-      highlightMode = c.dataset.hl;
-    });
-  });
+  // ==================== STATE ====================
+  let currentSolid = "prism"; // "prism" | "cylinder" | "cone" | "sphere"
+  let prismShape = "tri";     // "tri" | "rect" | "sq" | "trap" | "pent" | "hex"
+  let hlMode = "all";         // "all" | "base" | "lsa" | "tsa" | "vol"
 
-  [sUnfold, sSlice, sA, sB, sC, sH].forEach((el) => el.addEventListener("input", updateMathReadout));
+  let pA = 4.5, pB = 3.5, pC = 2.8, pH = 5.5;
+  let explodeAmt = 0;         // 0..1
+  let fillPct = 1.0;          // 0.1..1.0
+  let unrollAmt = 0;          // 0..1
+  let conePours = 0;          // 0..3
+  let sphereTargetFill = 0;   // 0 or 1
+  let animFill = 0;
 
-  function getBasePolygon(a, b, c) {
-    if (prismType === "tri") {
-      return [
-        { x: -a / 2, z: b / 3 },
-        { x: a / 2, z: b / 3 },
-        { x: 0, z: -(2 * b) / 3 }
-      ];
+  // Materials
+  const matBase = new THREE.MeshStandardMaterial({ color: 0x4f46e5, roughness: 0.35, metalness: 0.08, side: THREE.DoubleSide });
+  const matSide = new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.35, metalness: 0.08, side: THREE.DoubleSide });
+  const matGlass = new THREE.MeshStandardMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.22, roughness: 0.15, side: THREE.DoubleSide, depthWrite: false });
+  const matSideGlass = new THREE.MeshStandardMaterial({ color: 0x10b981, transparent: true, opacity: 0.22, roughness: 0.2, side: THREE.DoubleSide, depthWrite: false });
+  const matWater = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.85, roughness: 0.18 });
+  const matDim = new THREE.MeshStandardMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false });
+  const lineMat = new THREE.LineBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.45 });
+
+  function clearSceneGroup() {
+    while (rootGroup.children.length) {
+      const obj = rootGroup.children[0];
+      rootGroup.remove(obj);
+      if (obj.geometry) obj.geometry.dispose();
     }
-    if (prismType === "rect") {
-      return [
-        { x: -a / 2, z: -b / 2 },
-        { x: a / 2, z: -b / 2 },
-        { x: a / 2, z: b / 2 },
-        { x: -a / 2, z: b / 2 }
-      ];
+  }
+
+  function addWithEdges(mesh) {
+    rootGroup.add(mesh);
+    const edges = new THREE.EdgesGeometry(mesh.geometry);
+    const wire = new THREE.LineSegments(edges, lineMat);
+    wire.position.copy(mesh.position);
+    wire.rotation.copy(mesh.rotation);
+    rootGroup.add(wire);
+  }
+
+  function getPrism2DPoints(a, b, c) {
+    if (prismShape === "tri") {
+      return [new THREE.Vector2(-a / 2, b / 3), new THREE.Vector2(a / 2, b / 3), new THREE.Vector2(0, (-2 * b) / 3)];
     }
-    if (prismType === "sq") {
-      return [
-        { x: -a / 2, z: -a / 2 },
-        { x: a / 2, z: -a / 2 },
-        { x: a / 2, z: a / 2 },
-        { x: -a / 2, z: a / 2 }
-      ];
+    if (prismShape === "rect") {
+      return [new THREE.Vector2(-a / 2, -b / 2), new THREE.Vector2(a / 2, -b / 2), new THREE.Vector2(a / 2, b / 2), new THREE.Vector2(-a / 2, b / 2)];
     }
-    if (prismType === "trap") {
-      return [
-        { x: -a / 2, z: b / 2 },
-        { x: a / 2, z: b / 2 },
-        { x: c / 2, z: -b / 2 },
-        { x: -c / 2, z: -b / 2 }
-      ];
+    if (prismShape === "sq") {
+      return [new THREE.Vector2(-a / 2, -a / 2), new THREE.Vector2(a / 2, -a / 2), new THREE.Vector2(a / 2, a / 2), new THREE.Vector2(-a / 2, a / 2)];
     }
-    const sides = prismType === "pent" ? 5 : 6;
+    if (prismShape === "trap") {
+      return [new THREE.Vector2(-a / 2, b / 2), new THREE.Vector2(a / 2, b / 2), new THREE.Vector2(c / 2, -b / 2), new THREE.Vector2(-c / 2, -b / 2)];
+    }
+    const sides = prismShape === "pent" ? 5 : 6;
+    const r = a * 0.6;
     const pts = [];
     for (let i = 0; i < sides; i++) {
       const ang = (i * 2 * Math.PI) / sides;
-      pts.push({ x: a * Math.cos(ang), z: a * Math.sin(ang) });
+      pts.push(new THREE.Vector2(r * Math.cos(ang), r * Math.sin(ang)));
     }
     return pts;
   }
 
-  function updateMathReadout() {
-    const a = +sA.value;
-    const b = +sB.value;
-    const c = +sC.value;
-    const H = +sH.value;
-    const unfold = +sUnfold.value;
-    const slice = +sSlice.value;
+  // ==================== BUILD 3D GEOMETRY ====================
+  function rebuild3D() {
+    clearSceneGroup();
 
-    document.getElementById("v-unfold").textContent = `${unfold}%`;
-    document.getElementById("v-slice").textContent = `${slice}%`;
-    document.getElementById("v-a").textContent = `${a} cm`;
-    document.getElementById("v-b").textContent = `${b} cm`;
-    document.getElementById("v-c").textContent = `${c} cm`;
-    document.getElementById("v-H").textContent = `${H} cm`;
+    const showVol = hlMode === "vol" || (currentSolid !== "cone" && currentSolid !== "sphere" && fillPct < 0.99);
+    const useBaseMat = hlMode === "lsa" ? matDim : showVol ? matGlass : matBase;
+    const useSideMat = hlMode === "base" ? matDim : showVol ? matSideGlass : matSide;
 
-    let areaBase = 0, perim = 0, step1 = "";
-    if (prismType === "tri") {
-      areaBase = 0.5 * a * b;
-      const side = Math.sqrt((a / 2) * (a / 2) + b * b);
-      perim = a + 2 * side;
-      step1 = `Flat Triangle End = ½ × ${a} × ${b} = <strong>${areaBase.toFixed(1)} cm²</strong>`;
-    } else if (prismType === "rect") {
-      areaBase = a * b;
-      perim = 2 * (a + b);
-      step1 = `Flat Rectangle End = ${a} × ${b} = <strong>${areaBase.toFixed(1)} cm²</strong>`;
-    } else if (prismType === "sq") {
-      areaBase = a * a;
-      perim = 4 * a;
-      step1 = `Flat Square End = ${a} × ${a} = <strong>${areaBase.toFixed(1)} cm²</strong>`;
-    } else if (prismType === "trap") {
-      areaBase = 0.5 * (a + c) * b;
-      const slant = Math.sqrt(Math.pow((a - c) / 2, 2) + b * b);
-      perim = a + c + 2 * slant;
-      step1 = `Flat Trapezium End = ½ × (${a} + ${c}) × ${b} = <strong>${areaBase.toFixed(1)} cm²</strong>`;
-    } else if (prismType === "pent") {
-      const side = 2 * a * Math.sin(Math.PI / 5);
-      areaBase = 0.25 * Math.sqrt(5 * (5 + 2 * Math.sqrt(5))) * side * side;
-      perim = 5 * side;
-      step1 = `Flat Pentagon End (5 sides) = <strong>${areaBase.toFixed(1)} cm²</strong>`;
-    } else {
-      areaBase = ((3 * Math.sqrt(3)) / 2) * a * a;
-      perim = 6 * a;
-      step1 = `Flat Hexagon End (6 sides) = <strong>${areaBase.toFixed(1)} cm²</strong>`;
+    if (currentSolid === "prism") {
+      const pts = getPrism2DPoints(pA, pB, pC);
+      const shape = new THREE.Shape(pts);
+      const halfH = pH / 2;
+      const exp = explodeAmt * 2.2;
+
+      const capGeo = new THREE.ShapeGeometry(shape);
+      capGeo.rotateX(Math.PI / 2);
+
+      const topCap = new THREE.Mesh(capGeo, useBaseMat);
+      topCap.position.y = halfH + exp;
+      addWithEdges(topCap);
+
+      const botCap = new THREE.Mesh(capGeo.clone(), useBaseMat);
+      botCap.position.y = -halfH - exp;
+      addWithEdges(botCap);
+
+      for (let i = 0; i < pts.length; i++) {
+        const p1 = pts[i];
+        const p2 = pts[(i + 1) % pts.length];
+        const len = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+        const mx = (p1.x + p2.x) / 2;
+        const mz = (p1.y + p2.y) / 2;
+        const ang = Math.atan2(p2.y - p1.y, p2.x - p1.x);
+
+        const wallGeo = new THREE.PlaneGeometry(len, pH);
+        const wall = new THREE.Mesh(wallGeo, useSideMat);
+        const nx = Math.sin(ang);
+        const nz = -Math.cos(ang);
+        wall.position.set(mx + nx * exp, 0, mz + nz * exp);
+        wall.rotation.y = -ang;
+        addWithEdges(wall);
+      }
+
+      if (showVol) {
+        const layers = Math.max(1, Math.round(fillPct * 8));
+        const layerH = (pH * fillPct) / layers;
+        const extGeo = new THREE.ExtrudeGeometry(shape, { depth: layerH * 0.84, bevelEnabled: false });
+        extGeo.rotateX(Math.PI / 2);
+        for (let k = 0; k < layers; k++) {
+          const slice = new THREE.Mesh(extGeo, matWater);
+          slice.scale.set(0.95, 1, 0.95);
+          slice.position.y = -halfH + (k + 1) * layerH;
+          rootGroup.add(slice);
+        }
+      }
+    } else if (currentSolid === "cylinder") {
+      const r = pA * 0.45;
+      const halfH = pH / 2;
+      const exp = unrollAmt * 1.8;
+
+      const discGeo = new THREE.CircleGeometry(r, 40);
+      discGeo.rotateX(-Math.PI / 2);
+
+      const topDisc = new THREE.Mesh(discGeo, useBaseMat);
+      topDisc.position.y = halfH + exp * 0.7;
+      topDisc.rotation.x = -unrollAmt * 0.85;
+      rootGroup.add(topDisc);
+
+      const botDisc = new THREE.Mesh(discGeo.clone(), useBaseMat);
+      botDisc.position.y = -halfH - exp * 0.7;
+      botDisc.rotation.x = Math.PI + unrollAmt * 0.85;
+      rootGroup.add(botDisc);
+
+      // Smoothly unroll cylinder wall into flat rectangle of width 2πr without radius explosion
+      const segs = 44;
+      const circ = 2 * Math.PI * r;
+      const alpha = 2 * Math.PI * (1 - unrollAmt);
+      const curvedGeo = new THREE.BufferGeometry();
+      const verts = [];
+      const indices = [];
+
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        let cx, cz;
+        if (alpha < 0.05) {
+          cx = (t - 0.5) * circ;
+          cz = r;
+        } else {
+          const R = circ / alpha;
+          const zCenter = r - R;
+          const theta = (t - 0.5) * alpha;
+          cx = R * Math.sin(theta);
+          cz = zCenter + R * Math.cos(theta);
+        }
+        verts.push(cx, halfH, cz);
+        verts.push(cx, -halfH, cz);
+      }
+      for (let i = 0; i < segs; i++) {
+        const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+        indices.push(a, b, c, b, d, c);
+      }
+      curvedGeo.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
+      curvedGeo.setIndex(indices);
+      curvedGeo.computeVertexNormals();
+      rootGroup.add(new THREE.Mesh(curvedGeo, useSideMat));
+
+      if (showVol) {
+        const wH = Math.max(0.1, pH * fillPct);
+        const wMesh = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.94, r * 0.94, wH, 32), matWater);
+        wMesh.position.y = -halfH + wH / 2;
+        rootGroup.add(wMesh);
+      }
+    } else if (currentSolid === "cone") {
+      const r = pA * 0.42;
+      const halfH = pH / 2;
+
+      const coneGlass = new THREE.Mesh(new THREE.ConeGeometry(r, pH, 36), matGlass);
+      coneGlass.position.set(-3.2, 0, 0);
+      rootGroup.add(coneGlass);
+
+      const coneWater = new THREE.Mesh(new THREE.ConeGeometry(r * 0.9, pH * 0.9, 32), matWater);
+      coneWater.position.set(-3.2, -0.1, 0);
+      rootGroup.add(coneWater);
+
+      const cylGlass = new THREE.Mesh(new THREE.CylinderGeometry(r, r, pH, 36), matGlass);
+      cylGlass.position.set(3.2, 0, 0);
+      rootGroup.add(cylGlass);
+
+      if (animFill > 0.01) {
+        const wH = pH * animFill;
+        const cylWater = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.93, r * 0.93, wH, 32), matWater);
+        cylWater.position.set(3.2, -halfH + wH / 2, 0);
+        rootGroup.add(cylWater);
+      }
+    } else if (currentSolid === "sphere") {
+      const r = pA * 0.42;
+      const cylH = 2 * r;
+
+      const sphMesh = new THREE.Mesh(new THREE.SphereGeometry(r, 36, 24), matSide);
+      sphMesh.position.set(-3.2, 0, 0);
+      rootGroup.add(sphMesh);
+
+      const cylGlass = new THREE.Mesh(new THREE.CylinderGeometry(r, r, cylH, 36), matGlass);
+      cylGlass.position.set(3.2, 0, 0);
+      rootGroup.add(cylGlass);
+
+      if (animFill > 0.01) {
+        const wH = cylH * animFill;
+        const cylWater = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.93, r * 0.93, wH, 32), matWater);
+        cylWater.position.set(3.2, -cylH / 2 + wH / 2, 0);
+        rootGroup.add(cylWater);
+      }
     }
-
-    const lsa = perim * H;
-    const tsa = lsa + 2 * areaBase;
-    const vol = areaBase * H;
-
-    document.getElementById("out-base").textContent = `${areaBase.toFixed(1)} cm²`;
-    document.getElementById("out-lsa").textContent = `${lsa.toFixed(1)} cm²`;
-    document.getElementById("out-tsa").textContent = `${tsa.toFixed(1)} cm²`;
-    document.getElementById("out-vol").textContent = `${vol.toFixed(1)} cm³`;
-
-    document.getElementById("live-eq-box").innerHTML = `
-      <strong>Step 1 (Flat End):</strong> ${step1}<br/>
-      <strong>Step 2 (Side Walls):</strong> Edge around (${perim.toFixed(1)} cm) × Tallness (${H} cm) = <strong>${lsa.toFixed(1)} cm²</strong><br/>
-      <strong>Step 3 (Whole Outside):</strong> Side Walls (${lsa.toFixed(1)}) + 2 Ends (2 × ${areaBase.toFixed(1)}) = <strong>${tsa.toFixed(1)} cm²</strong><br/>
-      <strong>Step 4 (Space Inside):</strong> Flat End (${areaBase.toFixed(1)}) × Tallness (${H}) = <strong>${vol.toFixed(1)} cm³</strong>
-    `;
   }
 
-  function rotate3D(p) {
-    const cy = Math.cos(rotY), sy = Math.sin(rotY);
-    const cx = Math.cos(rotX), sx = Math.sin(rotX);
-    const x1 = p.x * cy - p.z * sy;
-    const z1 = p.x * sy + p.z * cy;
-    const y2 = p.y * cx - z1 * sx;
-    const z2 = p.y * sx + z1 * cx;
-    return { x: x1, y: y2, z: z2 };
-  }
+  // ==================== UI & DERIVATION TEXT ====================
+  function buildControls() {
+    if (currentSolid === "prism") {
+      controlsPanel.innerHTML = `
+        <div>
+          <div style="font-size:0.84rem;font-weight:800;margin-bottom:6px">1. Pick Prism Shape</div>
+          <div class="shape-grid" id="prism-shape-btns">
+            <button class="shape-btn ${prismShape === "tri" ? "active" : ""}" data-s="tri">Triangle</button>
+            <button class="shape-btn ${prismShape === "rect" ? "active" : ""}" data-s="rect">Rectangle</button>
+            <button class="shape-btn ${prismShape === "sq" ? "active" : ""}" data-s="sq">Square</button>
+            <button class="shape-btn ${prismShape === "trap" ? "active" : ""}" data-s="trap">Trapezium</button>
+            <button class="shape-btn ${prismShape === "pent" ? "active" : ""}" data-s="pent">Pentagon</button>
+            <button class="shape-btn ${prismShape === "hex" ? "active" : ""}" data-s="hex">Hexagon</button>
+          </div>
+        </div>
+        <div class="control-row">
+          <label>2. Separate Parts (See TSA = Base + Top + Walls) <span id="v-exp">${Math.round(explodeAmt * 100)}%</span></label>
+          <input type="range" id="in-exp" min="0" max="100" value="${Math.round(explodeAmt * 100)}" />
+        </div>
+        <div class="control-row">
+          <label>3. Stack Volume Layers <span id="v-fill">${Math.round(fillPct * 100)}%</span></label>
+          <input type="range" id="in-fill" min="10" max="100" value="${Math.round(fillPct * 100)}" />
+        </div>
+        <div class="control-row">
+          <label>Base Width (a) <span id="v-a">${pA.toFixed(1)} cm</span></label>
+          <input type="range" id="in-a" min="2.5" max="7" step="0.5" value="${pA}" />
+        </div>
+        <div class="control-row" style="display:${prismShape === "sq" || prismShape === "pent" || prismShape === "hex" ? "none" : "flex"}">
+          <label>Base Depth (b) <span id="v-b">${pB.toFixed(1)} cm</span></label>
+          <input type="range" id="in-b" min="2.5" max="7" step="0.5" value="${pB}" />
+        </div>
+        <div class="control-row" style="display:${prismShape === "trap" ? "flex" : "none"}">
+          <label>Top Parallel Side (c) <span id="v-c">${pC.toFixed(1)} cm</span></label>
+          <input type="range" id="in-c" min="1.5" max="5" step="0.5" value="${pC}" />
+        </div>
+        <div class="control-row">
+          <label>Prism Height (H) <span id="v-h">${pH.toFixed(1)} cm</span></label>
+          <input type="range" id="in-h" min="3" max="9" step="0.5" value="${pH}" />
+        </div>
+      `;
 
-  function project(p) {
-    const scale = 17;
-    const fov = 550;
-    const zOff = 38;
-    const factor = fov / (fov + p.z * scale + zOff);
-    return {
-      x: canvas.width / 2 + p.x * scale * factor,
-      y: canvas.height / 2 + p.y * scale * factor,
-      z: p.z
-    };
-  }
+      controlsPanel.querySelectorAll("#prism-shape-btns .shape-btn").forEach((b) => {
+        b.addEventListener("click", () => {
+          prismShape = b.dataset.s;
+          buildControls();
+          updateAll();
+        });
+      });
+      controlsPanel.querySelector("#in-exp").addEventListener("input", (e) => { explodeAmt = +e.target.value / 100; updateAll(); });
+      controlsPanel.querySelector("#in-fill").addEventListener("input", (e) => { fillPct = +e.target.value / 100; updateAll(); });
+      controlsPanel.querySelector("#in-a").addEventListener("input", (e) => { pA = +e.target.value; updateAll(); });
+      controlsPanel.querySelector("#in-b").addEventListener("input", (e) => { pB = +e.target.value; updateAll(); });
+      controlsPanel.querySelector("#in-c").addEventListener("input", (e) => { pC = +e.target.value; updateAll(); });
+      controlsPanel.querySelector("#in-h").addEventListener("input", (e) => { pH = +e.target.value; updateAll(); });
 
-  function rotateAroundEdge(pt, edgeA, edgeB, angle) {
-    const ux = edgeB.x - edgeA.x, uy = edgeB.y - edgeA.y, uz = edgeB.z - edgeA.z;
-    const len = Math.hypot(ux, uy, uz) || 1;
-    const kx = ux / len, ky = uy / len, kz = uz / len;
-    const vx = pt.x - edgeA.x, vy = pt.y - edgeA.y, vz = pt.z - edgeA.z;
-    const c = Math.cos(angle), s = Math.sin(angle);
-    const dot = kx * vx + ky * vy + kz * vz;
-    const cx = ky * vz - kz * vy;
-    const cy = kz * vx - kx * vz;
-    const cz = kx * vy - ky * vx;
-    return {
-      x: edgeA.x + vx * c + cx * s + kx * dot * (1 - c),
-      y: edgeA.y + vy * c + cy * s + ky * dot * (1 - c),
-      z: edgeA.z + vz * c + cz * s + kz * dot * (1 - c)
-    };
-  }
-
-  function render() {
-    if (autoSpin && !dragging) rotY += 0.005;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    const a = +sA.value;
-    const b = +sB.value;
-    const c = +sC.value;
-    const H = +sH.value;
-    const unfold = +sUnfold.value / 100;
-    const slice = +sSlice.value / 100;
-
-    const base2D = getBasePolygon(a, b, c);
-    const n = base2D.length;
-    const halfH = H / 2;
-    const faces = [];
-
-    const e0Top = { x: base2D[0].x, y: -halfH, z: base2D[0].z };
-    const e1Top = { x: base2D[1].x, y: -halfH, z: base2D[1].z };
-    const e0Bot = { x: base2D[0].x, y: halfH, z: base2D[0].z };
-    const e1Bot = { x: base2D[1].x, y: halfH, z: base2D[1].z };
-
-    const topPts = base2D.map((v) =>
-      rotateAroundEdge({ x: v.x, y: -halfH, z: v.z }, e0Top, e1Top, -unfold * (Math.PI / 2))
-    );
-    const botPts = base2D.map((v) =>
-      rotateAroundEdge({ x: v.x, y: halfH, z: v.z }, e0Bot, e1Bot, unfold * (Math.PI / 2))
-    );
-
-    const baseColor = highlightMode === "lsa" ? "rgba(148,163,184,0.2)" : "rgba(79, 70, 229, 0.56)";
-    faces.push({ pts: topPts, fill: baseColor, stroke: "#4f46e5", kind: "base" });
-    faces.push({ pts: botPts, fill: baseColor, stroke: "#4f46e5", kind: "base" });
-
-    const chainPts = [];
-    for (let i = 0; i < n; i++) {
-      const p1 = base2D[i];
-      const p2 = base2D[(i + 1) % n];
-      chainPts.push({
-        p1,
-        len: Math.hypot(p2.x - p1.x, p2.z - p1.z),
-        origAng: Math.atan2(p2.z - p1.z, p2.x - p1.x)
+      simActions.innerHTML = `
+        <button class="sim-btn" id="act-spin">Spin: ${autoSpin ? "ON" : "OFF"}</button>
+        <button class="sim-btn secondary" id="act-reset">Reset 3D View</button>
+      `;
+    } else if (currentSolid === "cylinder") {
+      controlsPanel.innerHTML = `
+        <div class="control-row">
+          <label>1. Unroll Curved Wall (See Rectangle 2πr × H) <span id="v-unroll">${Math.round(unrollAmt * 100)}%</span></label>
+          <input type="range" id="in-unroll" min="0" max="100" value="${Math.round(unrollAmt * 100)}" />
+        </div>
+        <div class="control-row">
+          <label>2. Stack Circular Discs (Volume) <span id="v-fill">${Math.round(fillPct * 100)}%</span></label>
+          <input type="range" id="in-fill" min="10" max="100" value="${Math.round(fillPct * 100)}" />
+        </div>
+        <div class="control-row">
+          <label>Radius (r) <span id="v-a">${(pA * 0.45).toFixed(1)} cm</span></label>
+          <input type="range" id="in-a" min="3" max="7" step="0.5" value="${pA}" />
+        </div>
+        <div class="control-row">
+          <label>Height (H) <span id="v-h">${pH.toFixed(1)} cm</span></label>
+          <input type="range" id="in-h" min="3" max="9" step="0.5" value="${pH}" />
+        </div>
+      `;
+      controlsPanel.querySelector("#in-unroll").addEventListener("input", (e) => { unrollAmt = +e.target.value / 100; updateAll(); });
+      controlsPanel.querySelector("#in-fill").addEventListener("input", (e) => { fillPct = +e.target.value / 100; updateAll(); });
+      controlsPanel.querySelector("#in-a").addEventListener("input", (e) => { pA = +e.target.value; updateAll(); });
+      controlsPanel.querySelector("#in-h").addEventListener("input", (e) => { pH = +e.target.value; updateAll(); });
+      simActions.innerHTML = `<button class="sim-btn" id="act-spin">Spin: ${autoSpin ? "ON" : "OFF"}</button>`;
+    } else if (currentSolid === "cone") {
+      controlsPanel.innerHTML = `
+        <div class="control-row">
+          <label>Radius (r) — Same for Both <span id="v-a">${(pA * 0.42).toFixed(1)} cm</span></label>
+          <input type="range" id="in-a" min="3" max="7" step="0.5" value="${pA}" />
+        </div>
+        <div class="control-row">
+          <label>Height (H) — Same for Both <span id="v-h">${pH.toFixed(1)} cm</span></label>
+          <input type="range" id="in-h" min="3" max="9" step="0.5" value="${pH}" />
+        </div>
+      `;
+      controlsPanel.querySelector("#in-a").addEventListener("input", (e) => { pA = +e.target.value; updateAll(); });
+      controlsPanel.querySelector("#in-h").addEventListener("input", (e) => { pH = +e.target.value; updateAll(); });
+      simActions.innerHTML = `
+        <button class="sim-btn" id="act-pour">Pour 1 Cone → Cylinder (${conePours}/3)</button>
+        <button class="sim-btn secondary" id="act-empty">Empty Cylinder</button>
+      `;
+      simActions.querySelector("#act-pour").addEventListener("click", () => {
+        conePours = conePours >= 3 ? 0 : conePours + 1;
+        updateAll();
+      });
+      simActions.querySelector("#act-empty").addEventListener("click", () => {
+        conePours = 0;
+        updateAll();
+      });
+    } else if (currentSolid === "sphere") {
+      controlsPanel.innerHTML = `
+        <div class="control-row">
+          <label>Sphere Radius (r) <span id="v-a">${(pA * 0.42).toFixed(1)} cm</span></label>
+          <input type="range" id="in-a" min="3" max="7" step="0.5" value="${pA}" />
+        </div>
+      `;
+      controlsPanel.querySelector("#in-a").addEventListener("input", (e) => { pA = +e.target.value; updateAll(); });
+      simActions.innerHTML = `
+        <button class="sim-btn" id="act-sph-pour">${sphereTargetFill ? "Empty Cylinder" : "Pour Sphere Water → Cylinder (H = 2r)"}</button>
+      `;
+      simActions.querySelector("#act-sph-pour").addEventListener("click", () => {
+        sphereTargetFill = sphereTargetFill ? 0 : 1;
+        updateAll();
       });
     }
 
-    const latBaseAng = chainPts[0].origAng;
-    let curX = chainPts[0].p1.x;
-    let curZ = chainPts[0].p1.z;
-    for (let i = 0; i < n; i++) {
-      const seg = chainPts[i];
-      const ang = seg.origAng * (1 - unfold) + latBaseAng * unfold;
-      const nx = curX + seg.len * Math.cos(ang);
-      const nz = curZ + seg.len * Math.sin(ang);
-
-      const quad = [
-        { x: curX, y: -halfH, z: curZ },
-        { x: nx, y: -halfH, z: nz },
-        { x: nx, y: halfH, z: nz },
-        { x: curX, y: halfH, z: curZ }
-      ];
-      const latColor =
-        highlightMode === "lsa" || highlightMode === "tsa"
-          ? "rgba(16, 185, 129, 0.58)"
-          : "rgba(14, 165, 233, 0.36)";
-      faces.push({ pts: quad, fill: latColor, stroke: "#059669", kind: "lat" });
-
-      curX = nx;
-      curZ = nz;
-    }
-
-    if (unfold < 0.2) {
-      const sliceY = halfH - slice * H;
-      const slicePts = base2D.map((v) => ({ x: v.x, y: sliceY, z: v.z }));
-      faces.push({
-        pts: slicePts,
-        fill: highlightMode === "vol" ? "rgba(245, 158, 11, 0.72)" : "rgba(16, 185, 129, 0.65)",
-        stroke: "#f59e0b",
-        kind: "slice"
+    const spinBtn = simActions.querySelector("#act-spin");
+    if (spinBtn) {
+      spinBtn.addEventListener("click", () => {
+        autoSpin = !autoSpin;
+        spinBtn.textContent = `Spin: ${autoSpin ? "ON" : "OFF"}`;
       });
     }
+    const rstBtn = simActions.querySelector("#act-reset");
+    if (rstBtn) {
+      rstBtn.addEventListener("click", () => {
+        camTheta = 0.65; camPhi = 1.12; camDist = 17; explodeAmt = 0; fillPct = 1; hlMode = "all";
+        buildControls(); updateAll();
+      });
+    }
+  }
 
-    const projected = faces.map((f) => {
-      const rPts = f.pts.map(rotate3D);
-      const avgZ = rPts.reduce((s, p) => s + p.z, 0) / rPts.length;
-      return { ...f, p2d: rPts.map(project), avgZ };
+  function updateAll() {
+    if (currentSolid === "prism") {
+      const vExp = document.getElementById("v-exp");
+      const vFill = document.getElementById("v-fill");
+      if (vExp) vExp.textContent = `${Math.round(explodeAmt * 100)}%`;
+      if (vFill) vFill.textContent = `${Math.round(fillPct * 100)}%`;
+      document.getElementById("v-a").textContent = `${pA.toFixed(1)} cm`;
+      const vb = document.getElementById("v-b");
+      if (vb) vb.textContent = `${pB.toFixed(1)} cm`;
+      const vc = document.getElementById("v-c");
+      if (vc) vc.textContent = `${pC.toFixed(1)} cm`;
+      document.getElementById("v-h").textContent = `${pH.toFixed(1)} cm`;
+
+      const pts = getPrism2DPoints(pA, pB, pC);
+      let area = 0, perim = 0;
+      for (let i = 0; i < pts.length; i++) {
+        const p1 = pts[i], p2 = pts[(i + 1) % pts.length];
+        perim += Math.hypot(p2.x - p1.x, p2.y - p1.y);
+        area += (p1.x * p2.y - p2.x * p1.y) / 2;
+      }
+      area = Math.abs(area);
+      const lsa = perim * pH;
+      const tsa = lsa + 2 * area;
+      const vol = area * pH;
+
+      renderCards([
+        { id: "base", title: "1. Base (Bottom/Top)", sub: "One flat end", val: `${area.toFixed(1)} cm²` },
+        { id: "lsa", title: "2. Side Walls (LSA)", sub: "Perimeter × Height", val: `${lsa.toFixed(1)} cm²` },
+        { id: "tsa", title: "3. Whole Outside (TSA)", sub: "Walls + Top + Bottom", val: `${tsa.toFixed(1)} cm²` },
+        { id: "vol", title: "4. Space Inside (Vol)", sub: "Base × Height", val: `${vol.toFixed(1)} cm³` }
+      ]);
+      derivationBox.innerHTML = `
+        <strong>How TSA is Made:</strong> Whole Outside = <strong>Bottom Base</strong> (${area.toFixed(1)}) + <strong>Top Base</strong> (${area.toFixed(1)}) + <strong>Side Walls</strong> (${perim.toFixed(1)} × ${pH.toFixed(1)} = ${lsa.toFixed(1)}) = <strong>${tsa.toFixed(1)} cm²</strong>.<br/>
+        <strong>How Volume is Made:</strong> Stack flat layers of area <strong>${area.toFixed(1)} cm²</strong> up to height <strong>${pH.toFixed(1)} cm</strong> → <strong>${vol.toFixed(1)} cm³</strong>!
+      `;
+    } else if (currentSolid === "cylinder") {
+      const r = pA * 0.45;
+      document.getElementById("v-unroll").textContent = `${Math.round(unrollAmt * 100)}%`;
+      document.getElementById("v-fill").textContent = `${Math.round(fillPct * 100)}%`;
+      document.getElementById("v-a").textContent = `${r.toFixed(1)} cm`;
+      document.getElementById("v-h").textContent = `${pH.toFixed(1)} cm`;
+
+      const base = Math.PI * r * r;
+      const csa = 2 * Math.PI * r * pH;
+      const tsa = csa + 2 * base;
+      const vol = base * pH;
+
+      renderCards([
+        { id: "base", title: "Circle End (πr²)", sub: "Top or bottom", val: `${base.toFixed(1)} cm²` },
+        { id: "lsa", title: "Curved Wall (2πrH)", sub: "Unrolls to rectangle!", val: `${csa.toFixed(1)} cm²` },
+        { id: "tsa", title: "Whole Outside (TSA)", sub: "2πrH + 2πr²", val: `${tsa.toFixed(1)} cm²` },
+        { id: "vol", title: "Space Inside (πr²H)", sub: "Stacked discs", val: `${vol.toFixed(1)} cm³` }
+      ]);
+      derivationBox.innerHTML = `
+        <strong>Why CSA = 2πrH?</strong> Unroll the curved wall → it becomes a flat rectangle with width = circumference (<strong>2πr</strong>) and height = <strong>H</strong>!<br/>
+        <strong>Why TSA = 2πrH + 2πr²?</strong> Curved Wall (${csa.toFixed(1)}) + Top Circle (${base.toFixed(1)}) + Bottom Circle (${base.toFixed(1)}) = <strong>${tsa.toFixed(1)} cm²</strong>.
+      `;
+    } else if (currentSolid === "cone") {
+      const r = pA * 0.42;
+      document.getElementById("v-a").textContent = `${r.toFixed(1)} cm`;
+      document.getElementById("v-h").textContent = `${pH.toFixed(1)} cm`;
+      const cylVol = Math.PI * r * r * pH;
+      const coneVol = cylVol / 3;
+      const l = Math.sqrt(r * r + pH * pH);
+      const tsa = Math.PI * r * l + Math.PI * r * r;
+
+      const btnPour = document.getElementById("act-pour");
+      if (btnPour) btnPour.textContent = `Pour 1 Cone → Cylinder (${conePours}/3)`;
+
+      renderCards([
+        { id: "all", title: "Cone Volume (1/3 πr²H)", sub: "1/3 of Cylinder", val: `${coneVol.toFixed(1)} cm³` },
+        { id: "vol", title: "Cylinder Volume (πr²H)", sub: "Same r & H", val: `${cylVol.toFixed(1)} cm³` },
+        { id: "tsa", title: "Cone TSA (πrl + πr²)", sub: `Slant l = ${l.toFixed(1)} cm`, val: `${tsa.toFixed(1)} cm²` }
+      ]);
+      derivationBox.innerHTML = `
+        <strong>Why is Cone Volume = 1/3 πr²H?</strong> Click <strong>"Pour 1 Cone → Cylinder"</strong> above!<br/>
+        It takes exactly <strong>3 full cones</strong> to fill <strong>1 cylinder</strong> of the same radius &amp; height (${conePours}/3 filled = <strong>${((conePours / 3) * 100).toFixed(0)}%</strong>). So 1 Cone = <strong>1/3</strong> of Cylinder!
+      `;
+    } else if (currentSolid === "sphere") {
+      const r = pA * 0.42;
+      document.getElementById("v-a").textContent = `${r.toFixed(1)} cm`;
+      const cylVol = 2 * Math.PI * r * r * r;
+      const sphVol = (4 / 3) * Math.PI * r * r * r;
+      const sphTSA = 4 * Math.PI * r * r;
+
+      const btnSph = document.getElementById("act-sph-pour");
+      if (btnSph) btnSph.textContent = sphereTargetFill ? "Empty Cylinder" : "Pour Sphere Water → Cylinder (H = 2r)";
+
+      renderCards([
+        { id: "all", title: "Sphere Volume (4/3 πr³)", sub: "2/3 of Cylinder(2r)", val: `${sphVol.toFixed(1)} cm³` },
+        { id: "vol", title: "Cylinder Vol (2πr³)", sub: "Height = 2r", val: `${cylVol.toFixed(1)} cm³` },
+        { id: "tsa", title: "Sphere Surface (4πr²)", sub: "4 flat circles", val: `${sphTSA.toFixed(1)} cm²` }
+      ]);
+      derivationBox.innerHTML = `
+        <strong>Where does 4/3 come from?</strong> A cylinder with radius <strong>r</strong> and height <strong>2r</strong> has Volume = πr²(2r) = <strong>2πr³</strong>.<br/>
+        A sphere's water fills exactly <strong>2/3</strong> of that cylinder → <strong>(2/3) × 2πr³ = 4/3 πr³</strong>!
+      `;
+    }
+
+    rebuild3D();
+  }
+
+  function renderCards(items) {
+    answerCards.innerHTML = items
+      .map(
+        (it) => `
+      <div class="ans-card ${hlMode === it.id ? "active" : ""}" data-hl="${it.id}">
+        <div class="ans-title">${it.title}</div>
+        <div class="ans-sub">${it.sub}</div>
+        <div class="ans-val">${it.val}</div>
+      </div>`
+      )
+      .join("");
+    answerCards.querySelectorAll(".ans-card").forEach((c) => {
+      c.addEventListener("click", () => {
+        hlMode = c.dataset.hl;
+        updateAll();
+      });
     });
-    projected.sort((a, b) => b.avgZ - a.avgZ);
-
-    projected.forEach((f) => {
-      ctx.beginPath();
-      f.p2d.forEach((pt, idx) => {
-        if (idx === 0) ctx.moveTo(pt.x, pt.y);
-        else ctx.lineTo(pt.x, pt.y);
-      });
-      ctx.closePath();
-      ctx.fillStyle = f.fill;
-      ctx.fill();
-      ctx.strokeStyle = f.stroke;
-      ctx.lineWidth = f.kind === "slice" ? 3 : 2;
-      ctx.stroke();
-    });
-
-    requestAnimationFrame(render);
   }
 
-  updateMathReadout();
-  requestAnimationFrame(render);
+  document.querySelectorAll("#solid-tabs .mode-tab").forEach((t) => {
+    t.addEventListener("click", () => {
+      document.querySelectorAll("#solid-tabs .mode-tab").forEach((x) => x.classList.remove("active"));
+      t.classList.add("active");
+      currentSolid = t.dataset.solid;
+      hlMode = "all";
+      animFill = 0;
+      conePours = 0;
+      sphereTargetFill = 0;
+      buildControls();
+      updateAll();
+    });
+  });
+
+  function animate() {
+    requestAnimationFrame(animate);
+    if (autoSpin && !dragging) {
+      camTheta += 0.004;
+      updateCamera();
+    }
+
+    const target =
+      currentSolid === "cone"
+        ? conePours / 3
+        : currentSolid === "sphere"
+        ? (sphereTargetFill ? 2 / 3 : 0)
+        : 0;
+
+    if (Math.abs(animFill - target) > 0.004) {
+      animFill += (target - animFill) * 0.1;
+      rebuild3D();
+    }
+
+    renderer.render(scene, camera);
+  }
+
+  buildControls();
+  updateAll();
+  animate();
 })();
